@@ -1547,6 +1547,12 @@ merge_pops <- function(pop_list) {
 #' @param n_loc Number of locations represented. Default `1L`.
 #' @param reps Replications per location. Default `1L`.
 #' @param varE Residual variance passed to `AlphaSimR::setPheno`.
+#' @param synthetic_varE Measurement variance on the synthetic scale for
+#'   `latent_gv` definitions: a non-negative scalar, or named values by trait.
+#'   Required for this mode, including explicit zero for error-free observations.
+#'   Per-location variance is divided by `reps`; averaging independent locations
+#'   divides it further by `n_loc`. For progeny tests this is family-plot error,
+#'   not individual-plant error, and is not divided by offspring count.
 #' @param synthetic_traits Optional synthetic-trait definitions or registered
 #'   names to score from the generated biological phenotypes.
 #' @param duration_years Delay until output cohort is available.
@@ -1688,7 +1694,8 @@ run_phenotype_trial <- function(
   log_aggregate = TRUE,
   inherit_genotypes = TRUE,
   silent = FALSE,
-  fail_if_no_ready = FALSE
+  fail_if_no_ready = FALSE,
+  synthetic_varE = NULL
 ) {
   # New explicit-pop mode.
   if (!is.null(pop)) {
@@ -1780,7 +1787,8 @@ run_phenotype_trial <- function(
       pop = pop_trial,
       definitions = synthetic_defs,
       measured_traits = traits,
-      env_pheno = env_pheno
+      env_pheno = env_pheno,
+      synthetic_varE = synthetic_varE, reps = reps, n_loc = n_loc
     )
     pop_trial <- synthetic_out$pop
 
@@ -2020,7 +2028,8 @@ run_phenotype_trial <- function(
       pop = pop_trial,
       definitions = synthetic_defs,
       measured_traits = traits,
-      env_pheno = env_pheno
+      env_pheno = env_pheno,
+      synthetic_varE = cfg$synthetic_varE, reps = reps, n_loc = n_loc
     )
     pop_trial <- synthetic_out$pop
 
@@ -2209,6 +2218,12 @@ run_phenotype_trial <- function(
 #' @param varE Desired residual variance (or residual covariance matrix) of a
 #'   candidate family mean before division by `reps`. This has the same meaning
 #'   as `varE` in [run_phenotype_trial()]. Do not multiply it by `n_progeny`.
+#' @param synthetic_varE Measurement variance on the synthetic scale for
+#'   `latent_gv` definitions: a non-negative scalar, or named values by trait.
+#'   Required for this mode, including explicit zero for error-free observations.
+#'   Per-location variance is divided by `reps`; averaging independent locations
+#'   divides it further by `n_loc`. For progeny tests this is family-plot error,
+#'   not individual-plant error, and is not divided by offspring count.
 #' @param synthetic_traits Optional synthetic-trait definitions or registered
 #'   names scored from the progeny-family summaries.
 #' @param duration_years Delay until evaluated candidates are available.
@@ -2242,8 +2257,10 @@ run_phenotype_trial <- function(
 #' Raw AlphaSimR traits are calibrated exactly this way, including a matrix
 #' `varE`. Synthetic traits are calculated from the resulting component-trait
 #' family means. Thus linear synthetic traits retain the same calibration;
-#' nonlinear synthetic traits represent the nonlinear score of component means,
-#' which need not equal the mean nonlinear score across individual progeny.
+#' component-mode nonlinear synthetic traits score component means, which need
+#' not equal the mean nonlinear score across individual progeny. In `latent_gv`
+#' mode, each offspring is transformed first, then scores are averaged across
+#' its candidate family before synthetic measurement error is added.
 #'
 #' @return Updated program state.
 #' @export
@@ -2277,7 +2294,8 @@ run_progeny_test <- function(
   log_per_environment = TRUE,
   log_aggregate = TRUE,
   inherit_genotypes = TRUE,
-  chunk_size = 100L
+  chunk_size = 100L,
+  synthetic_varE = NULL
 ) {
   if (!methods::is(pop, "Pop")) {
     stop("run_progeny_test: pop must be an AlphaSimR Pop object.", call. = FALSE)
@@ -2382,6 +2400,9 @@ run_progeny_test <- function(
   family_genetic <- lapply(seq_len(n_loc), function(e) {
     matrix(NA_real_, nrow = n_candidates, ncol = length(traits))
   })
+  latent_defs <- Filter(bp_is_latent_synthetic, synthetic_defs)
+  latent_family_gv <- matrix(NA_real_, nrow = n_candidates, ncol = length(latent_defs),
+                            dimnames = list(NULL, vapply(latent_defs, `[[`, character(1), "name")))
   zero_varE <- if (is.matrix(varE)) {
     matrix(0, nrow = length(traits), ncol = length(traits))
   } else {
@@ -2416,6 +2437,12 @@ run_progeny_test <- function(
     }
 
     family_n <- tabulate(family_index, nbins = length(idx))
+    for (def in latent_defs) {
+      offspring_gv <- bp_synthetic_values(progeny, def, use = "gv")
+      latent_family_gv[idx, def$name] <- as.numeric(rowsum(
+        matrix(offspring_gv, ncol = 1L), group = family_index, reorder = FALSE
+      )) / family_n
+    }
     for (e in seq_len(n_loc)) {
       progeny_genetic <- AlphaSimR::setPheno(
         progeny,
@@ -2454,7 +2481,9 @@ run_progeny_test <- function(
     pop = evaluated_pop,
     definitions = synthetic_defs,
     measured_traits = traits,
-    env_pheno = family_pheno
+    env_pheno = family_pheno,
+    synthetic_varE = synthetic_varE, reps = reps, n_loc = n_loc,
+    latent_gv = latent_family_gv
   )
   evaluated_pop <- synthetic_out$pop
 

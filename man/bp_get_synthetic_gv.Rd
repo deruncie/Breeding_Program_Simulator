@@ -36,5 +36,6 @@ Numeric vector with one estimated synthetic GV per individual.
 \description{
 Linear traits are evaluated directly. Nonlinear traits estimate expected
 performance across random TPE trials and plant residuals using common random
-numbers across individuals.
+numbers across individuals. With `observation_model = "latent_gv"`,
+evaluate component GVs exactly regardless of `linear`; `varE` is ignored.
 }

@@ -17,6 +17,10 @@
 #'   evaluating `fun`; this is useful for index traits where unobserved or
 #'   unpredicted components should contribute zero.
 #'
+#' @param observation_model `"component"` preserves scoring of component
+#'   phenotypes. `"latent_gv"` defines a deterministic genetic value from
+#'   component GVs and adds measurement error only after transformation.
+#'   Latent GxE and component residuals are ignored in this mode.
 #' @return A `bp_synthetic_trait` object.
 #' @export
 bp_synthetic_trait <- function(
@@ -26,7 +30,8 @@ bp_synthetic_trait <- function(
   args = list(),
   linear = FALSE,
   score_level = c("aggregate", "environment"),
-  missing_component = c("propagate", "zero_if_all_missing")
+  missing_component = c("propagate", "zero_if_all_missing"),
+  observation_model = c("component", "latent_gv")
 ) {
   name <- as.character(name)[1L]
   if (is.na(name) || !nzchar(name)) stop("name must be non-empty.", call. = FALSE)
@@ -40,7 +45,8 @@ bp_synthetic_trait <- function(
     args = args,
     linear = isTRUE(linear),
     score_level = match.arg(score_level),
-    missing_component = match.arg(missing_component)
+    missing_component = match.arg(missing_component),
+    observation_model = match.arg(observation_model)
   )
   class(out) <- "bp_synthetic_trait"
   out
@@ -169,7 +175,25 @@ bp_eval_synthetic_trial_matrix <- function(values, synthetic_trait, measured_tra
   bp_eval_synthetic_trait(component_mat, def)
 }
 
-bp_score_synthetic_trial <- function(pop, definitions, measured_traits, env_pheno = NULL) {
+bp_is_latent_synthetic <- function(def) {
+  identical(def$observation_model, "latent_gv")
+}
+
+bp_synthetic_residual <- function(varE, name) {
+  if (is.null(varE)) stop("synthetic_varE is required for latent_gv synthetic traits (use 0 for no error).", call. = FALSE)
+  if (!is.null(names(varE))) {
+    if (!(name %in% names(varE))) stop(sprintf("synthetic_varE is missing '%s'.", name), call. = FALSE)
+    varE <- varE[[name]]
+  }
+  if (!is.numeric(varE) || length(varE) != 1L || !is.finite(varE) || varE < 0) {
+    stop("synthetic_varE must be a non-negative finite scalar or named values by synthetic trait.", call. = FALSE)
+  }
+  as.numeric(varE)
+}
+
+bp_score_synthetic_trial <- function(pop, definitions, measured_traits, env_pheno = NULL,
+                                     synthetic_varE = NULL, reps = 1, n_loc = 1,
+                                     latent_gv = NULL) {
   defs <- bp_normalize_synthetic_traits(definitions)
   if (length(defs) == 0L) return(list(pop = pop, aggregate = NULL, environments = NULL))
   aggregate <- matrix(NA_real_, nrow = pop@nInd, ncol = length(defs))
@@ -185,7 +209,19 @@ bp_score_synthetic_trial <- function(pop, definitions, measured_traits, env_phen
   aggregate_pheno <- pop@pheno[, as.integer(measured_traits), drop = FALSE]
   for (j in seq_along(defs)) {
     def <- defs[[j]]
-    if (!is.null(env_pheno)) {
+    if (bp_is_latent_synthetic(def)) {
+      variance <- bp_synthetic_residual(synthetic_varE, def$name)
+      genetic <- if (!is.null(latent_gv)) latent_gv[, def$name] else bp_synthetic_values(pop, def, "gv")
+      if (any(!is.finite(genetic))) stop("Latent synthetic genetic values must be finite.", call. = FALSE)
+      if (!is.null(env_scores)) {
+        per_env <- matrix(genetic, nrow = pop@nInd, ncol = length(env_scores)) +
+          matrix(stats::rnorm(pop@nInd * length(env_scores), sd = sqrt(variance / reps)), nrow = pop@nInd)
+        for (e in seq_along(env_scores)) env_scores[[e]][, j] <- per_env[, e]
+        aggregate[, j] <- rowMeans(per_env)
+      } else {
+        aggregate[, j] <- genetic + stats::rnorm(pop@nInd, sd = sqrt(variance / (reps * n_loc)))
+      }
+    } else if (!is.null(env_pheno)) {
       per_env <- vapply(
         env_pheno,
         function(x) bp_eval_synthetic_trial_matrix(x, def, measured_traits, pop),
@@ -310,7 +346,8 @@ bp_subset_covariance <- function(varE, traits, n_traits_total) {
 #'
 #' Linear traits are evaluated directly. Nonlinear traits estimate expected
 #' performance across random TPE trials and plant residuals using common random
-#' numbers across individuals.
+#' numbers across individuals. With `observation_model = "latent_gv"`,
+#' evaluate component GVs exactly regardless of `linear`; `varE` is ignored.
 #'
 #' @param pop AlphaSimR `Pop` object.
 #' @param synthetic_trait Synthetic-trait definition.
@@ -333,7 +370,7 @@ bp_get_synthetic_gv <- function(
   seed = NULL
 ) {
   def <- bp_normalize_synthetic_traits(synthetic_trait)[[1L]]
-  if (isTRUE(def$linear)) return(bp_synthetic_values(pop, def, use = "gv"))
+  if (bp_is_latent_synthetic(def) || isTRUE(def$linear)) return(bp_synthetic_values(pop, def, use = "gv"))
   if (!is.null(seed)) set.seed(seed)
   n_trials <- as.integer(n_trials)
   n_plants_per_trial <- as.integer(n_plants_per_trial)

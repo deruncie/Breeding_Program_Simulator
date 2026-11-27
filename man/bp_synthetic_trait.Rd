@@ -11,7 +11,8 @@ bp_synthetic_trait(
   args = list(),
   linear = FALSE,
   score_level = c("aggregate", "environment"),
-  missing_component = c("propagate", "zero_if_all_missing")
+  missing_component = c("propagate", "zero_if_all_missing"),
+  observation_model = c("component", "latent_gv")
 )
 }
 \arguments{
@@ -35,6 +36,11 @@ values. `"propagate"` leaves missing values as `NA`. `"zero_if_all_missing"`
 replaces any component column that is entirely `NA` with zero before
 evaluating `fun`; this is useful for index traits where unobserved or
 unpredicted components should contribute zero.}
+
+\item{observation_model}{`"component"` preserves scoring of component
+phenotypes. `"latent_gv"` defines a deterministic genetic value from
+component GVs and adds measurement error only after transformation.
+Latent GxE and component residuals are ignored in this mode.}
 }
 \value{
 A `bp_synthetic_trait` object.

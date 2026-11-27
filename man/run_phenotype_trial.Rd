@@ -31,7 +31,8 @@ run_phenotype_trial(
   log_aggregate = TRUE,
   inherit_genotypes = TRUE,
   silent = FALSE,
-  fail_if_no_ready = FALSE
+  fail_if_no_ready = FALSE,
+  synthetic_varE = NULL
 )
 }
 \arguments{
@@ -100,6 +101,13 @@ to output cohort when possible.}
 \item{silent}{Suppress informational no-ready messages in legacy `cfg` mode.}
 
 \item{fail_if_no_ready}{Error on no-ready cohorts in legacy `cfg` mode.}
+
+\item{synthetic_varE}{Measurement variance on the synthetic scale for
+`latent_gv` definitions: a non-negative scalar, or named values by trait.
+Required for this mode, including explicit zero for error-free observations.
+Per-location variance is divided by `reps`; averaging independent locations
+divides it further by `n_loc`. For progeny tests this is family-plot error,
+not individual-plant error, and is not divided by offspring count.}
 }
 \value{
 Updated program state.

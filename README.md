@@ -92,3 +92,33 @@ BreedingProgramSimulator::bp_install_codex_skills(
 
 After upgrading BPS, pass `overwrite = TRUE` to install the skill versions
 bundled with the new package version, then restart Codex and open a new thread.
+
+## Deterministic latent traits
+
+BPS 0.2.1 can define one observed response as a function of multiple native
+latent genetic traits, with measurement error added after transformation:
+
+```r
+response <- bp_synthetic_trait(
+  "Fitness", traits = 1:10,
+  fun = function(x) exp(-rowSums(x^2) / 20),
+  observation_model = "latent_gv"
+)
+g <- bp_synthetic_values(reference_pop, response, use = "gv")
+H2 <- 0.2
+synthetic_varE <- var(g) * (1 - H2) / H2
+state <- run_phenotype_trial(
+  state, pop = candidates, output_stage = "PYT", traits = 1:10,
+  varE = rep(0, 10), synthetic_traits = response,
+  synthetic_varE = synthetic_varE, reps = 1, n_loc = 1
+)
+```
+
+`synthetic_varE` is a synthetic-scale plot variance. Trial means divide it by
+`reps * n_loc`. For entry-mean H2 calibration, multiply the variance formula
+above by that reference trial's replication and location counts. Freeze the
+calibrated value across subsequent cohorts and schemes. Latent-mode genetic
+values are evaluated exactly, without Monte Carlo or component-scale noise.
+Progeny tests transform individual offspring before averaging and then add
+family-plot measurement error. The default `observation_model = "component"`
+retains existing behavior. See `examples/latent_synthetic_trait.R`.

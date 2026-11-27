@@ -34,7 +34,8 @@ run_progeny_test(
   log_per_environment = TRUE,
   log_aggregate = TRUE,
   inherit_genotypes = TRUE,
-  chunk_size = 100L
+  chunk_size = 100L,
+  synthetic_varE = NULL
 )
 }
 \arguments{
@@ -104,6 +105,13 @@ source cohort to the evaluated output cohort.}
 
 \item{chunk_size}{Maximum number of candidates whose progeny are held in
 memory at once.}
+
+\item{synthetic_varE}{Measurement variance on the synthetic scale for
+`latent_gv` definitions: a non-negative scalar, or named values by trait.
+Required for this mode, including explicit zero for error-free observations.
+Per-location variance is divided by `reps`; averaging independent locations
+divides it further by `n_loc`. For progeny tests this is family-plot error,
+not individual-plant error, and is not divided by offspring count.}
 }
 \value{
 Updated program state.
@@ -132,7 +140,9 @@ candidate-by-tester progeny.
 Raw AlphaSimR traits are calibrated exactly this way, including a matrix
 `varE`. Synthetic traits are calculated from the resulting component-trait
 family means. Thus linear synthetic traits retain the same calibration;
-nonlinear synthetic traits represent the nonlinear score of component means,
-which need not equal the mean nonlinear score across individual progeny.
+component-mode nonlinear synthetic traits score component means, which need
+not equal the mean nonlinear score across individual progeny. In `latent_gv`
+mode, each offspring is transformed first, then scores are averaged across
+its candidate family before synthetic measurement error is added.
 }
 
